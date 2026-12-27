@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rabbit and carrots</title>
+<meta name="claude:search" content="A gentle game for young children. Steer a white rabbit through a sunny field, one big square at a time, with four large yellow arrow buttons or the keyboard arrow keys, and eat all eight carrots. Every field has a random shape and size, and a fox sits on one square: step on it and the fox gulps the rabbit, then the same field starts again. No reading and no timer. Similar to a simple grid maze or a calm Pac-Man.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--c:80px;--b:72px;--top:70px;--sky:120px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#7CC04F}
+body{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+svg{display:block;overflow:visible}
+
+#stage{position:relative;height:100%;overflow:hidden;display:grid;grid-template:var(--top) minmax(0,1fr) auto / minmax(0,1fr)}
+#stage.side{grid-template:var(--top) minmax(0,1fr) / minmax(0,1fr) auto;column-gap:8px;padding-right:20px}
+
+/* scenery */
+#sky{position:absolute;inset:0 0 auto;height:var(--sky);background:linear-gradient(#8FD3F4,#DDF3FB);overflow:hidden}
+#sun{position:absolute;right:9%;top:12px;width:clamp(52px,13vmin,104px)}
+.cloud{position:absolute;width:clamp(80px,17vmin,150px);animation:drift 46s ease-in-out infinite alternate}
+#c1{left:11%;top:14%}#c2{right:24%;top:34%;width:clamp(56px,11vmin,100px);animation-duration:62s;animation-direction:alternate-reverse}
+#hills{position:absolute;left:0;bottom:0;width:100%;height:min(100%,120px)}
+#fence{position:absolute;left:0;top:calc(var(--sky) - 30px);width:100%;height:44px}
+#meadow{position:absolute;inset:var(--sky) 0 0}
+#meadow svg{position:absolute;width:26px}
+
+/* progress sign and sound button */
+#sign{grid-column:1/-1;place-self:center;position:relative;display:flex;gap:2px;padding:5px 12px;max-width:calc(100% - 136px);background:#fff;border:3px solid #F5C48A;border-radius:20px;box-shadow:0 4px 0 #E0A866}
+#sign svg{flex:1 1 40px;width:40px;height:calc(var(--top) - 30px);max-height:46px;opacity:.34;filter:grayscale(.35)}
+#sign svg.on{opacity:1;filter:none}
+#sound{position:absolute;left:14px;top:calc(var(--top)/2 - 24px);width:48px;height:48px;padding:11px;border:0;border-radius:50%;background:#fff;color:#7A4A00;box-shadow:0 3px 0 #C9DDE4;cursor:pointer;z-index:4}
+#sound[aria-pressed=false] .waves,#sound[aria-pressed=true] .cross{display:none}
+
+/* field */
+#field{place-self:center;position:relative;box-sizing:content-box;width:calc(var(--c)*var(--cols));height:calc(var(--c)*var(--rows));border:10px solid #0000;z-index:3}
+#ground svg{position:absolute;inset:0;width:100%;height:100%}
+.s{position:absolute;left:0;top:0;width:var(--c);height:var(--c);transform:translate(calc(var(--x)*var(--c)),calc(var(--y)*var(--c)))}
+.s>svg{width:100%;height:100%}
+.flower>svg{width:34%;height:34%;margin:33%}
+.trail::before{content:"";position:absolute;inset:0;margin:auto;width:38%;height:8%;top:28%;background:radial-gradient(circle closest-side,#6FAF45 92%,#0000) 0 0/33.4% 100%}
+.trail.v::before{width:8%;height:38%;top:20%;background-size:100% 33.4%}
+.grow>svg,.hole>svg{animation:grow .45s cubic-bezier(.3,1.7,.5,1) backwards;transform-origin:50% 88%}
+.grow>svg{animation-delay:var(--d,0s)}
+.hole>svg{animation-duration:.2s}
+.s.hint>svg{animation:wiggle .5s ease-in-out 4}
+.bit{position:absolute;left:50%;top:50%;width:13%;height:13%;border-radius:40%;background:#F5831F}
+
+/* rabbit */
+#rabbit{z-index:5;transition:transform .23s linear}
+#rabbit>div,#fox>div{position:absolute;inset:0;transform-origin:50% 92%}
+#rabbit svg,#fox svg{position:absolute;left:0;bottom:3%;width:100%;height:130%}
+#shade,#foxshade{position:absolute;left:20%;bottom:3%;width:60%;height:13%;border-radius:50%;background:#5D9A38;opacity:.55}
+#look{transition:transform .12s}
+#eyes{animation:blink 4.6s infinite;transform-origin:0 -9px}
+#earL{animation:ear 5.3s infinite;transform-origin:-9px -20px}
+#earR{animation:ear 6.7s 1s infinite reverse;transform-origin:9px -20px}
+#snack{opacity:0}
+
+/* fox */
+#fox{z-index:4}
+#foxlook{transition:transform .2s}
+#foxeyes{animation:blink 5.7s 1.3s infinite;transform-origin:0 -10px}
+#tail{animation:swish 2.4s ease-in-out infinite;transform-origin:-10px 32px}
+#maw,#tongue{opacity:0}
+#fox.near #tongue{opacity:1}
+#fox.near #foxbody{animation:ready .42s ease-in-out infinite}
+#fox.near #tail{animation-duration:.6s}
+
+/* controls */
+#ctl{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;padding:6px 14px 20px;z-index:2}
+#burrow{justify-self:center;width:min(100%,calc(var(--b)*2.1))}
+#pad{display:grid;grid-template:repeat(2,var(--b))/repeat(3,var(--b));gap:10px 8px}
+.side #ctl{grid-template-columns:auto;align-content:space-evenly;justify-items:center;padding:0 0 14px}
+.side #burrow{width:calc(var(--b)*1.9)}
+#pad button{border:3px solid #D99A17;border-radius:26%;background:#FFD34D;box-shadow:0 7px 0 #C68610;padding:22%;cursor:pointer;touch-action:none}
+#pad button:hover{background:#FFDB6B}
+#pad button.down{background:#FFC01F;transform:translateY(5px);box-shadow:0 2px 0 #C68610}
+#pad button.hint{animation:nudge .6s ease-in-out 4}
+#pad svg{width:100%;height:100%;pointer-events:none}
+#up{grid-area:1/2}#left{grid-area:2/1}#down{grid-area:2/2}#right{grid-area:2/3}
+@media(max-width:600px){
+  #sun{top:calc(var(--top) - 2px);right:7%}#c1{left:8%;top:52%}#c2{right:34%;top:58%}
+  #stage:not(.side) #burrow{place-self:start;width:calc(100% + var(--b) - 20px)}
+}
+button:focus-visible{outline:4px solid #1F5FBF;outline-offset:3px}
+
+.petal{position:absolute;top:0;width:16px;height:16px;border-radius:70% 0 70% 30%;z-index:8;pointer-events:none}
+
+@keyframes drift{to{transform:translateX(70px)}}
+@keyframes grow{from{transform:scale(0)}}
+@keyframes wiggle{25%{transform:rotate(-9deg) scale(1.1)}75%{transform:rotate(9deg) scale(1.1)}}
+@keyframes nudge{50%{transform:scale(1.12);background:#FFE48A}}
+@keyframes blink{0%,94%,100%{transform:none}97%{transform:scaleY(.1)}}
+@keyframes swish{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(9deg)}}
+@keyframes ready{50%{transform:scale(1.07,.92)}}
+@keyframes ear{0%,86%,100%{transform:none}90%{transform:rotate(-7deg)}95%{transform:rotate(4deg)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="carrot" viewBox="-34 -36 68 68">
+    <ellipse cx="0" cy="25" rx="19" ry="5" fill="#5D9A38" opacity=".5"/>
+    <path d="M0-9Q-17-16-14-29Q-4-23 0-9Z" fill="#3E9B3A"/><path d="M0-9Q17-16 14-29Q4-23 0-9Z" fill="#358A33"/><path d="M0-8Q-7-23 0-34Q7-23 0-8Z" fill="#5CBF50"/>
+    <path d="M-14-7Q0-17 14-7Q12 13 0 28Q-12 13-14-7Z" fill="#F5831F"/>
+    <path d="M14-7Q12 13 0 28Q-3 24-5 20Q7 9 6-11Q11-10 14-7Z" fill="#DE6A10"/>
+    <path d="M-10-5Q-9 5-5 13" fill="none" stroke="#FFB066" stroke-width="3" stroke-linecap="round"/>
+    <path d="M-2 0H5M1 9H7M-3 16H2" stroke="#B9540A" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="hole" viewBox="-34 -36 68 68">
+    <ellipse cx="0" cy="14" rx="24" ry="12" fill="#A8744A"/><ellipse cx="-1" cy="12" rx="22" ry="9.5" fill="#C08B5C"/><ellipse cx="0" cy="13" rx="15" ry="6" fill="#5E3B22"/>
+    <circle cx="-23" cy="20" r="3" fill="#A8744A"/><circle cx="24" cy="21" r="2.4" fill="#A8744A"/>
+  </symbol>
+  <symbol id="flower" viewBox="-14 -14 28 28">
+    <g fill="var(--p,#fff)"><circle cy="-7.5" r="5.4"/><circle cx="7.2" cy="-2" r="5.4"/><circle cx="4.5" cy="6.5" r="5.4"/><circle cx="-4.5" cy="6.5" r="5.4"/><circle cx="-7.2" cy="-2" r="5.4"/></g><circle r="4.6" fill="#FFC93C"/>
+  </symbol>
+  <symbol id="tuft" viewBox="-14 -14 28 28"><path d="M-9 9Q-10-2-13-6Q-5-3-4 9ZM-4 9Q-4-6 1-13Q3-3 3 9ZM3 9Q4-1 12-6Q8 0 9 9Z" fill="#63A83B"/></symbol>
+</svg>
+
+<main id="stage">
+  <h1 class="sr">Rabbit and carrots</h1>
+  <div id="sky" aria-hidden="true">
+    <svg id="sun" viewBox="-50 -50 100 100"><circle r="48" fill="#FFF3B8" opacity=".55"/><circle r="38" fill="#FFE679" opacity=".7"/><circle r="28" fill="#FFD23F"/></svg>
+    <svg class="cloud" id="c1" viewBox="0 0 120 56"><path d="M18 52a17 17 0 0 1 2-34 25 25 0 0 1 47-7 20 20 0 0 1 31 13 14 14 0 0 1 4 28Z" fill="#fff"/><path d="M18 52a17 17 0 0 1-15-12q50 8 112-4a14 14 0 0 1-13 16Z" fill="#D6ECF6"/></svg>
+    <svg class="cloud" id="c2" viewBox="0 0 120 56"><path d="M18 52a17 17 0 0 1 2-34 25 25 0 0 1 47-7 20 20 0 0 1 31 13 14 14 0 0 1 4 28Z" fill="#fff"/></svg>
+    <svg id="hills" viewBox="0 0 1200 120" preserveAspectRatio="xMidYMax slice">
+      <path d="M0 88Q180 46 380 80Q560 104 760 74Q980 44 1200 84V120H0Z" fill="#C6E9A6"/>
+      <path d="M148 84h6v18h-6zM560 90h5v14h-5zM844 78h6v18h-6zM1037 80h6v16h-6z" fill="#8A5E37"/>
+      <g fill="#6DB24A"><circle cx="151" cy="74" r="16"/><circle cx="171" cy="80" r="11"/><circle cx="847" cy="67" r="18"/><circle cx="871" cy="75" r="12"/><circle cx="1040" cy="72" r="14"/><circle cx="562" cy="84" r="11"/></g>
+      <path d="M0 102Q240 74 500 100Q720 116 900 98Q1060 82 1200 104V120H0Z" fill="#A3D977"/>
+    </svg>
+  </div>
+  <svg id="fence" aria-hidden="true"><defs><pattern id="pk" width="34" height="44" patternUnits="userSpaceOnUse"><path d="M0 14h34v5H0zM0 29h34v5H0z" fill="#E9E2D3"/><path d="M8 44V9l7-8 7 8v35z" fill="#FFFDF7"/><path d="M18 4.500l4 4.500v35h-4z" fill="#E4DBC8"/></pattern></defs><rect width="100%" height="44" fill="url(#pk)"/></svg>
+  <div id="meadow" aria-hidden="true"></div>
+
+  <button id="sound" type="button" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v6h4l6 5V5L7 10Z" fill="currentColor"/><path class="waves" d="M17 9.500a5 5 0 0 1 0 7M20 6a10 10 0 0 1 0 14"/><path class="cross" d="M18 10l6 6M24 10l-6 6"/></svg></button>
+  <div id="sign" aria-hidden="true"></div>
+
+  <div id="field" role="img" aria-label="A field of carrots with a white rabbit and a fox">
+    <div id="ground"></div><div id="things"></div>
+    <div id="fox" class="s"><i id="foxshade"></i><div id="foxbody"><svg viewBox="-45 -68 90 112">
+      <g stroke="#6E2A14" stroke-width="2" stroke-linejoin="round">
+        <g id="tail"><path d="M-8 34Q-46 36-42 4Q-40-10-28-15Q-31 0-22 8Q-12 17-8 34Z" fill="#D8552A"/><path d="M-42 4Q-40-10-28-15Q-30-5-27 2L-32-1L-35 5L-38 1Z" fill="#FFF4E6"/></g>
+        <path d="M-19 36Q-24 4 0 2Q24 4 19 36Z" fill="#D8552A"/>
+        <path d="M-25-18Q-29-38-23-51Q-10-44-4-30Z" fill="#D8552A"/><path d="M25-18Q29-38 23-51Q10-44 4-30Z" fill="#D8552A"/>
+      </g>
+      <path d="M-21-27Q-23-37-20-44Q-13-39-10-31ZM21-27Q23-37 20-44Q13-39 10-31Z" fill="#4E2618"/>
+      <path d="M12 6Q22 12 18 35H6Q15 22 12 6Z" fill="#B23F1B"/>
+      <path d="M-10 9Q0 4 10 9Q12 26 0 32Q-12 26-10 9Z" fill="#FFF4E6"/>
+      <path d="M0 15Q-14 12-29-8Q-28-33 0-33Q28-33 29-8Q14 12 0 15Z" fill="#E0622F" stroke="#6E2A14" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M0 14Q-13 11-27-8Q-15-9-8-2Q-4 2 0 2Q4 2 8-2Q15-9 27-8Q13 11 0 14Z" fill="#FFF4E6"/>
+      <g id="foxlook"><g id="foxeyes"><ellipse cx="-11" cy="-11" rx="3.800" ry="4.600" fill="#2E1A12"/><ellipse cx="11" cy="-11" rx="3.800" ry="4.600" fill="#2E1A12"/><circle cx="-9.700" cy="-12.500" r="1.400" fill="#fff"/><circle cx="12.300" cy="-12.500" r="1.400" fill="#fff"/></g></g>
+      <path d="M-16-19Q-11-20-7-17M16-19Q11-20 7-17" fill="none" stroke="#6E2A14" stroke-width="2.600" stroke-linecap="round"/>
+      <path id="tongue" d="M1 8.500Q9 8 8 14Q5 18 2 14Z" fill="#F07C8E" stroke="#6E2A14" stroke-width="1.200"/>
+      <path d="M-8 7Q-4 11 0 8Q4 11 8 7" fill="none" stroke="#6E2A14" stroke-width="2" stroke-linecap="round"/>
+      <g id="maw"><path d="M-17 1Q0-7 17 1Q18 25 0 27Q-18 25-17 1Z" fill="#5A1620" stroke="#6E2A14" stroke-width="2"/><path d="M-10 20Q0 11 10 20Q6 26 0 26Q-6 26-10 20Z" fill="#F07C8E"/><path d="M-11-1.500Q-9 4-6.500-3ZM11-1.500Q9 4 6.500-3Z" fill="#fff"/></g>
+      <ellipse cy="2" rx="4.600" ry="3.400" fill="#2E1A12"/>
+      <g fill="#4E2618" stroke="#6E2A14" stroke-width="2"><ellipse cx="-10.500" cy="36" rx="9" ry="5.500"/><ellipse cx="10.500" cy="36" rx="9" ry="5.500"/></g>
+    </svg></div></div>
+    <div id="rabbit" class="s"><i id="shade"></i><div id="body"><svg viewBox="-45 -68 90 112">
+      <g stroke="#8A7F78" stroke-width="2">
+        <circle cx="22" cy="23" r="8.500" fill="#fff"/>
+        <ellipse cy="20" rx="20" ry="18" fill="#fff"/>
+        <g id="earL"><ellipse cx="-11" cy="-41" rx="8.500" ry="21" transform="rotate(-10 -11 -36)" fill="#fff"/><ellipse cx="-11" cy="-39" rx="4" ry="14" transform="rotate(-10 -11 -36)" fill="#F7A9C4" stroke="none"/></g>
+        <g id="earR"><ellipse cx="11" cy="-41" rx="8.500" ry="21" transform="rotate(10 11 -36)" fill="#fff"/><ellipse cx="11" cy="-39" rx="4" ry="14" transform="rotate(10 11 -36)" fill="#F7A9C4" stroke="none"/></g>
+      </g>
+      <path d="M12 6Q21 14 18 27Q12 38 0 37Q12 28 12 6Z" fill="#E9E3E6"/>
+      <ellipse cy="23" rx="11" ry="11" fill="#FBE9EF"/>
+      <circle cy="-7" r="23" fill="#fff" stroke="#8A7F78" stroke-width="2"/>
+      <path d="M15-23Q24-8 13 8Q7 14-2 15Q14 4 15-23Z" fill="#EFE9EC"/>
+      <g id="look"><g id="eyes" fill="#3A2E2A"><circle cx="-9" cy="-9" r="4.200"/><circle cx="9" cy="-9" r="4.200"/><circle cx="-7.600" cy="-10.800" r="1.500" fill="#fff"/><circle cx="10.400" cy="-10.800" r="1.500" fill="#fff"/></g>
+      <path d="M-4-3H4L0 1.500Z" fill="#E8709A" stroke="#E8709A" stroke-width="1.500" stroke-linejoin="round"/>
+      <path d="M0 2Q-3 7-7.500 4.500M0 2Q3 7 7.500 4.500" fill="none" stroke="#8A7F78" stroke-width="1.900" stroke-linecap="round"/></g>
+      <circle cx="-15.500" cy="1" r="4.300" fill="#FBC6D8"/><circle cx="15.500" cy="1" r="4.300" fill="#FBC6D8"/>
+      <g id="snack"><use href="#carrot" x="-15" y="-1" width="30" height="30"/></g>
+      <g fill="#fff" stroke="#8A7F78" stroke-width="2"><ellipse cx="-11.500" cy="36" rx="9.500" ry="5.500"/><ellipse cx="11.500" cy="36" rx="9.500" ry="5.500"/></g>
+    </svg></div></div>
+  </div>
+
+  <div id="ctl">
+    <svg id="burrow" viewBox="0 0 150 100" aria-hidden="true"><ellipse cx="75" cy="94" rx="75" ry="8" fill="#63A83B"/><path d="M4 94Q10 8 75 6Q140 8 146 94Z" fill="#B98350"/><path d="M104 12Q140 26 146 94H116Q128 44 104 12Z" fill="#A06E40"/><path d="M42 94Q43 44 75 43Q107 44 108 94Z" fill="#8F6137"/><path d="M48 94Q50 51 75 50Q100 51 102 94Z" fill="#4A2D19"/><path d="M4 94Q10 8 75 6Q140 8 146 94Q138 60 124 40Q118 48 110 34Q100 42 90 27Q78 36 66 26Q54 38 44 32Q34 48 25 42Q12 62 4 94Z" fill="#8FD05F"/></svg>
+    <div id="pad">
+      <button id="up" type="button" aria-label="Up"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3Z"/></svg></button>
+      <button id="left" type="button" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M4 12 19 3V21Z"/></svg></button>
+      <button id="down" type="button" aria-label="Down"><svg viewBox="0 0 24 24"><path d="M12 20 3 5H21Z"/></svg></button>
+      <button id="right" type="button" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M20 12 5 21V3Z"/></svg></button>
+    </div>
+  </div>
+  <p id="say" class="sr" aria-live="polite" aria-atomic="true"></p>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const stage = $('stage'), field = $('field'), ground = $('ground'), things = $('things'), rabbit = $('rabbit'), body = $('body'), fox = $('fox'), foxBody = $('foxbody');
+const CARROTS = 8;        // carrots in every field
+const HOP = 230;          // milliseconds for one hop
+const HOLD = 550;         // how long to hold an arrow before the rabbit keeps hopping
+const HINT = 8000;        // idle time before the nearest carrot wiggles
+const SQUARES = [16, 30]; // fewest and most squares in a field
+const FAR = 3;            // the rabbit starts at least this many hops from the fox
+const DIRS = {up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0]};
+const KEYS = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right'};
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const use = name => `<svg><use href="#${name}"/></svg>`;
+document.querySelectorAll('#pad path').forEach(p => { p.style.cssText = 'fill:#7A4A00;stroke:#7A4A00;stroke-width:4;stroke-linejoin:round'; });
+
+let S;                    // {cols, rows, cells:[[x,y]], from:[x,y], fox:[x,y], x, y, carrots:[{x,y,eaten}], flowers:[[x,y]]}
+let turf = new Set();     // the squares of the field as 'x,y'
+let playing = false, hopping = false, queued = null, held = null, repeat = 0, idle = 0;
+
+/* ---------- sound ---------- */
+let ac = null, noise = null, soundOn = true;
+try { soundOn = localStorage.getItem('rabbit-sound') !== 'off'; } catch {}
+$('sound').setAttribute('aria-pressed', soundOn);
+function wake() {
+  try {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      noise = ac.createBuffer(1, ac.sampleRate * 0.1, ac.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state !== 'running') ac.resume().catch(() => {});
+  } catch {}
+}
+function out(vol, at, len) {
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(vol, at + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  g.connect(ac.destination);
+  return g;
+}
+function tone(from, to, len, vol = 0.12, delay = 0, type = 'sine') {
+  if (!ac || !soundOn) return;
+  const at = ac.currentTime + delay, o = ac.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(from, at);
+  o.frequency.exponentialRampToValueAtTime(to, at + len);
+  o.connect(out(vol, at, len));
+  o.start(at); o.stop(at + len);
+}
+function crunch(delay) {
+  if (!ac || !soundOn) return;
+  const at = ac.currentTime + delay, n = ac.createBufferSource(), f = ac.createBiquadFilter();
+  n.buffer = noise; f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.8;
+  n.connect(f); f.connect(out(0.22, at, 0.08));
+  n.start(at); n.stop(at + 0.09);
+}
+const SCALE = [262, 294, 330, 349, 392, 440, 494, 523]; // each carrot sings the next note
+const tune = () => [523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, f, i === 5 ? 0.7 : 0.22, 0.14, i * 0.17, 'triangle'));
+
+/* ---------- layout ---------- */
+function room() {
+  const W = stage.clientWidth, H = stage.clientHeight, side = H < 560 && W > H * 1.2;
+  const b = Math.max(48, Math.min(96, W * 0.19, H * (side ? 0.17 : 0.105)));
+  const top = Math.max(50, Math.min(88, H * 0.11));
+  const w = side ? W - 3 * b - 84 : W - 44, h = side ? H - top - 40 : H - top - 2 * b - 78;
+  return {side, b, top, cell: (c, r) => Math.max(30, Math.min(w / c, h / r, 120))};
+}
+function fit() {
+  if (!S) return;
+  const r = room(), css = stage.style;
+  stage.classList.toggle('side', r.side);
+  css.setProperty('--b', r.b + 'px');
+  css.setProperty('--top', r.top + 'px');
+  css.setProperty('--c', Math.floor(r.cell(S.cols, S.rows)) + 'px');
+  css.setProperty('--cols', S.cols);
+  css.setProperty('--rows', S.rows);
+  css.setProperty('--sky', field.offsetTop + 14 + 'px');
+}
+function plantMeadow() {
+  const n = Math.min(60, Math.round(stage.clientWidth * stage.clientHeight / 15000)), colours = ['#fff', '#F58FB5', '#FFE27A', '#C9A7F2'];
+  $('meadow').innerHTML = Array.from({length: n}, (_, i) => {
+    const x = (i * 61.8 + 4) % 98, y = 6 + (i * 37.7) % 88;
+    return `<svg style="left:${x}%;top:${y}%;height:26px;--p:${colours[i % 4]}"><use href="#${i % 3 ? 'tuft' : 'flower'}"/></svg>`;
+  }).join('');
+  // keep the grass clear behind the field, the arrows and the burrow
+  const busy = [field, $('pad'), $('burrow')].map(e => e.getBoundingClientRect());
+  for (const el of [...$('meadow').children]) {
+    const a = el.getBoundingClientRect();
+    if (busy.some(b => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom + 12)) el.remove();
+  }
+}
+
+/* ---------- drawing ---------- */
+function put(kind, x, y, html = '') {
+  const el = document.createElement('div');
+  el.className = 's ' + kind;
+  el.style.cssText = `--x:${x};--y:${y}`;
+  el.innerHTML = html;
+  things.append(el);
+  return el;
+}
+function place(x, y, ms = HOP) {
+  rabbit.style.transitionDuration = ms + 'ms';
+  rabbit.style.setProperty('--x', x);
+  rabbit.style.setProperty('--y', y);
+}
+const move = (el, frames, opts) => calm.matches ? null : el.animate(frames, opts);
+const left = () => S.carrots.filter(c => !c.eaten);
+function drawSign(pop) {
+  const n = CARROTS - left().length;
+  [...$('sign').children].forEach((el, i) => el.classList.toggle('on', i < n));
+  if (pop) move($('sign').children[n - 1], [{transform: 'none'}, {transform: 'scale(1.7) rotate(-12deg)'}, {transform: 'none'}], {duration: 450, easing: 'ease-out'});
+}
+function draw(growing) {
+  fit();
+  turf = new Set(S.cells.map(String));
+  const d = S.cells.map(([x, y]) => `M${x} ${y}h1v1h-1z`).join(''), edge = 'stroke-width=".18" stroke-linejoin="round"', [fx, fy] = S.fox;
+  ground.innerHTML = `<svg viewBox="0 0 ${S.cols} ${S.rows}">
+    <path d="${d}" fill="#69AB3F" stroke="#69AB3F" ${edge} transform="translate(0 .15)"/>
+    <path d="${d}" fill="#8F6137" stroke="#8F6137" ${edge} transform="translate(0 .07)"/>
+    <path d="${d}" fill="#B98350" stroke="#B98350" ${edge}/>
+    <path d="${d}" fill="#9ED86F" stroke="#9ED86F" stroke-width=".02"/>
+    ${S.cells.filter(([x, y]) => (x + y) % 2 === 0).map(([x, y]) => `<rect x="${x + 0.02}" y="${y + 0.02}" width=".96" height=".96" rx=".13" fill="#B4E388"/>`).join('')}
+    <rect x="${fx + 0.02}" y="${fy + 0.02}" width=".96" height=".96" rx=".13" fill="#7DB84F"/>
+    <use href="#tuft" x="${fx + 0.03}" y="${fy + 0.05}" width=".26" height=".26"/><use href="#tuft" x="${fx + 0.71}" y="${fy + 0.05}" width=".26" height=".26"/>
+  </svg>`;
+  fox.style.cssText = `--x:${fx};--y:${fy}`;
+  watch();
+  things.innerHTML = '';
+  S.flowers.forEach(([x, y], i) => put('flower', x, y, use('flower')).style.setProperty('--p', ['#fff', '#F58FB5', '#FFE27A'][i % 3]));
+  S.carrots.forEach((c, i) => {
+    c.el = put(c.eaten ? 'hole' : 'carrot', c.x, c.y, use(c.eaten ? 'hole' : 'carrot'));
+    if (growing) { c.el.classList.add('grow'); c.el.style.setProperty('--d', i * 0.09 + 's'); }
+  });
+  drawSign();
+  plantMeadow();
+}
+
+/* ---------- a new field ---------- */
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const around = ([x, y]) => Object.values(DIRS).map(([dx, dy]) => [x + dx, y + dy]);
+// hops from one square to every other: 'x,y' -> {d: hops, via: first direction}
+function walk(from, squares, avoid) {
+  const seen = new Map([[String(from), {d: 0}]]), line = [from];
+  for (const at of line) for (const name in DIRS) {
+    const to = [at[0] + DIRS[name][0], at[1] + DIRS[name][1]], k = String(to), was = seen.get(String(at));
+    if (!squares.has(k) || seen.has(k) || k === avoid) continue;
+    seen.set(k, {d: was.d + 1, via: was.via || name});
+    line.push(to);
+  }
+  return seen;
+}
+// grow a crooked field square by square; squares with few neighbours are likelier, which makes arms and bays
+function grow(cols, rows, n) {
+  const cells = [[Math.floor(cols / 2), Math.floor(rows / 2)]], has = new Set(cells.map(String));
+  while (cells.length < n) {
+    const edge = [];
+    for (let i = 0; i < cols * rows; i++) {
+      const c = [i % cols, Math.floor(i / cols)];
+      if (!has.has(String(c))) edge.push([c, [0, 6, 3, 0.6, 0.2][around(c).filter(k => has.has(String(k))).length]]);
+    }
+    let roll = Math.random() * edge.reduce((t, e) => t + e[1], 0);
+    const [c] = edge.find(e => (roll -= e[1]) < 0) || edge.find(e => e[1]);
+    cells.push(c);
+    has.add(String(c));
+  }
+  const x0 = Math.min(...cells.map(c => c[0])), y0 = Math.min(...cells.map(c => c[1]));
+  return cells.map(([x, y]) => [x - x0, y - y0]);
+}
+function sow() {
+  const r = room(), sizes = [];
+  for (let c = 4; c <= 9; c++) for (let w = 3; w <= 7; w++) sizes.push([c, w]);
+  const best = Math.max(...sizes.map(z => r.cell(...z)));
+  for (let go = 0; ; go++) {
+    const n = SQUARES[0] + Math.floor(Math.random() * (SQUARES[1] - SQUARES[0] + 1));
+    const fits = sizes.filter(([c, w]) => c * w >= n / 0.78 && c * w <= n / 0.45 && r.cell(c, w) >= best * 0.6);
+    if (!fits.length) continue;
+    const cells = grow(...pick(fits), n), squares = new Set(cells.map(String));
+    const cols = 1 + Math.max(...cells.map(c => c[0])), rows = 1 + Math.max(...cells.map(c => c[1]));
+    if (n > cols * rows * 0.85) continue; // too close to a plain rectangle
+    // the fox sits where paths meet, but never on the only way to anywhere, so every carrot can be reached
+    const ways = go < 60 ? 3 : go < 120 ? 2 : 1;
+    const den = pick(cells.filter(c => {
+      const next = around(c).filter(k => squares.has(String(k)));
+      return next.length >= ways && walk(next[0], squares, String(c)).size === n - 1;
+    }));
+    if (!den) continue;
+    const hops = walk(den, squares), from = pick(cells.filter(c => hops.get(String(c)).d >= FAR));
+    if (!from) continue;
+    const free = shuffle(cells.filter(c => c !== den && c !== from)), picked = [];
+    // spread the carrots out: avoid neighbours first, then fill up if needed
+    for (const c of free) if (picked.length < CARROTS && picked.every(p => Math.abs(p[0] - c[0]) + Math.abs(p[1] - c[1]) > 1)) picked.push(c);
+    for (const c of free) if (picked.length < CARROTS && !picked.includes(c)) picked.push(c);
+    S = {cols, rows, cells, from, fox: den, x: from[0], y: from[1], carrots: picked.map(([x, y]) => ({x, y, eaten: false})), flowers: free.filter(c => !picked.includes(c)).slice(0, 3)};
+    return;
+  }
+}
+
+/* ---------- playing ---------- */
+function rest() {
+  clearTimeout(idle);
+  document.querySelectorAll('.hint').forEach(e => e.classList.remove('hint'));
+  if (playing) idle = setTimeout(hint, HINT);
+}
+function hint() {
+  const way = walk([S.x, S.y], turf, String(S.fox)), to = c => way.get(`${c.x},${c.y}`);
+  const c = left().sort((a, b) => to(a).d - to(b).d)[0];
+  if (!c) return;
+  c.el.classList.add('hint');
+  $(to(c).via).classList.add('hint');
+  idle = setTimeout(rest, 2600);
+}
+const isFox = (x, y) => x === S.fox[0] && y === S.fox[1];
+// the fox follows the rabbit with its eyes and licks its lips when the rabbit is one hop away
+function watch() {
+  const dx = S.x - S.fox[0], dy = S.y - S.fox[1], near = Math.abs(dx) + Math.abs(dy) === 1;
+  $('foxlook').style.transform = `translate(${Math.sign(dx) * 2.5}px,${Math.sign(dy) * 2}px)`;
+  if (near && playing && !fox.classList.contains('near')) tone(150, 105, 0.3, 0.05, 0.1, 'sawtooth');
+  fox.classList.toggle('near', near);
+}
+function step(d) {
+  if (!playing) return;
+  if (hopping) { queued = d; return; }
+  rest();
+  const [dx, dy] = DIRS[d], x = S.x + dx, y = S.y + dy;
+  $('look').style.transform = `translate(${dx * 4}px,${dy * 3}px)`;
+  hopping = true;
+  setTimeout(land, HOP);
+  if (!turf.has(`${x},${y}`)) {
+    tone(200, 130, 0.13, 0.12);
+    move(body, [{transform: 'none'}, {transform: `translate(${dx * 12}%,${dy * 9}%) scale(${dx ? '.9,1.05' : '1.08,.9'})`}, {transform: 'none'}], {duration: HOP, easing: 'ease-out'});
+    return;
+  }
+  const key = [Math.min(S.x, x), Math.min(S.y, y), dy ? 'v' : 'h'].join();
+  things.querySelector(`[data-k="${key}"]`)?.remove();
+  const t = put(dy ? 'trail v' : 'trail', (S.x + x) / 2, (S.y + y) / 2);
+  t.dataset.k = key;
+  const trails = things.querySelectorAll('.trail');
+  if (trails.length > 14) trails[0].remove();
+  S.x = x; S.y = y;
+  place(x, y);
+  watch();
+  tone(300, 560, 0.12, 0.09);
+  move(body, [
+    {transform: 'scale(1.1,.86)'},
+    {transform: `translateY(-30%) rotate(${dx * 9}deg) scale(.94,1.1)`, offset: 0.5},
+    {transform: 'scale(1.1,.88)', offset: 0.9},
+    {transform: 'none'}], {duration: HOP + 50});
+  move($('shade'), [{transform: 'none'}, {transform: 'scale(.65)'}, {transform: 'none'}], {duration: HOP});
+}
+function land() {
+  hopping = false;
+  if (isFox(S.x, S.y)) { caught(); return; }
+  const c = S.carrots.find(k => !k.eaten && k.x === S.x && k.y === S.y);
+  if (c) eat(c);
+  const next = queued;
+  queued = null;
+  if (next) step(next);
+}
+function eat(c) {
+  c.eaten = true;
+  c.el.className = 's hole';
+  c.el.innerHTML = use('hole');
+  const n = CARROTS - left().length;
+  [0, 0.13, 0.26].forEach(crunch);
+  tone(SCALE[n - 1] * 2, SCALE[n - 1] * 2, 0.35, 0.12, 0.06, 'triangle');
+  $('say').textContent = `${n} of ${CARROTS} carrots eaten`;
+  drawSign(true);
+  move($('snack'), [{opacity: 1, transform: 'translateY(0) scale(1)'}, {opacity: 1, transform: 'translateY(-3px) scale(.7)'}, {opacity: 1, transform: 'translateY(-5px) scale(.35)'}, {opacity: 0, transform: 'translateY(-6px) scale(.1)'}], {duration: 620});
+  for (let i = 0; i < 7; i++) {
+    const b = document.createElement('i'), a = i / 7 * 6.28;
+    b.className = 'bit';
+    c.el.append(b);
+    const m = move(b, [{transform: 'translate(-50%,-50%)', opacity: 1}, {transform: `translate(${Math.cos(a) * 330}%,${Math.sin(a) * 300 - 160}%) rotate(200deg)`, opacity: 1, offset: 0.6}, {transform: `translate(${Math.cos(a) * 400}%,${Math.sin(a) * 300 + 60}%) rotate(300deg)`, opacity: 0}], {duration: 520, easing: 'ease-out'});
+    if (m) m.onfinish = () => b.remove(); else b.remove();
+  }
+  if (n === CARROTS) party();
+}
+
+/* ---------- all eaten: dance, hop home, new field ---------- */
+function petals() {
+  if (calm.matches) return;
+  const w = stage.clientWidth, h = stage.clientHeight, colours = ['#F58FB5', '#fff', '#FFD23F', '#F5831F', '#C9A7F2'];
+  for (let i = 0; i < 46; i++) {
+    const p = document.createElement('i'), x = Math.random() * w, s = 0.7 + Math.random() * 0.9;
+    p.className = 'petal';
+    p.style.background = colours[i % 5];
+    stage.append(p);
+    p.animate([{transform: `translate(${x}px,-30px) scale(${s})`}, {transform: `translate(${x + (Math.random() - 0.5) * 180}px,${h + 30}px) rotate(${Math.random() * 900 - 450}deg) scale(${s})`}],
+      {duration: 2200 + Math.random() * 1600, delay: Math.random() * 700, easing: 'linear', fill: 'backwards'}).onfinish = () => p.remove();
+  }
+}
+function toBurrow(ms) {
+  const f = field.getBoundingClientRect(), b = $('burrow').getBoundingClientRect(), c = field.clientWidth / S.cols;
+  place((b.left + b.width / 2 - f.left - field.clientLeft) / c - 0.5, (b.bottom - f.top - field.clientTop) / c - 1, ms);
+}
+const hops = (n, ms) => { for (let i = 0; i < n; i++) tone(300, 560, 0.12, 0.07, i * ms / n / 1000); move(body, [{transform: 'none'}, {transform: 'translateY(-28%)'}, {transform: 'none'}], {duration: ms / n, iterations: n}); };
+const gone = (frames, ms) => { body.animate(frames, {duration: calm.matches ? 1 : ms, fill: 'forwards'}); $('shade').style.opacity = 0; };
+const small = [{transform: 'none', opacity: 1}, {transform: 'scale(.4)', opacity: 0}];
+// carrots pop up, then the rabbit comes out of the burrow and hops to its starting square
+async function comeOut(text) {
+  draw(true);
+  toBurrow(0);
+  await wait(CARROTS * 90 + 350);
+  body.getAnimations().forEach(a => a.cancel());
+  $('shade').style.opacity = '';
+  move(body, [...small].reverse(), {duration: 220});
+  await wait(240);
+  place(S.x, S.y, 800);
+  hops(3, 800);
+  await wait(calm.matches ? 50 : 800);
+  $('say').textContent = text;
+  begin();
+}
+// the fox gulps the rabbit down in one cartoon bite; then the same field starts again
+async function caught() {
+  playing = false;
+  release();
+  rest();
+  fox.classList.remove('near');
+  $('say').textContent = 'Oh no, the fox caught the rabbit!';
+  tone(880, 220, 0.4, 0.1);
+  move(foxBody, [
+    {transform: 'none'}, {transform: 'scale(1.15,.8)', offset: 0.06}, {transform: 'scale(1.5,1.6)', offset: 0.16}, {transform: 'scale(1.5,1.6)', offset: 0.27},
+    {transform: 'scale(1.45,1.1)', offset: 0.34}, {transform: 'scale(1.25,1.3)', offset: 0.44}, {transform: 'scale(1.4,1.1)', offset: 0.54},
+    {transform: 'scale(1.3,1.15)', offset: 0.7}, {transform: 'scale(1.25,1.3)', offset: 0.76}, {transform: 'scale(1.3,1.1)', offset: 0.86}, {transform: 'none'}].map(k => ({...k, easing: 'ease-in-out'})), {duration: 2300});
+  move($('maw'), [{opacity: 0}, {opacity: 1, offset: 0.12}, {opacity: 1, offset: 0.29}, {opacity: 0, offset: 0.33}, {opacity: 0, offset: 0.73}, {opacity: 0.9, offset: 0.76}, {opacity: 0, offset: 0.84}, {opacity: 0}], {duration: 2300});
+  await wait(330);
+  gone([{transform: 'none', opacity: 1}, {transform: 'translateY(-46%) rotate(20deg) scale(.5)', opacity: 1, offset: 0.7}, {transform: 'translateY(-44%) rotate(40deg) scale(.08)', opacity: 0}], 330);
+  tone(260, 90, 0.2, 0.16, 0.36);                 // gulp
+  tone(200, 80, 0.2, 0.14, 0.62);
+  tone(105, 62, 0.34, 0.09, 1.4, 'sawtooth');     // burp
+  await wait(2300);
+  [S.x, S.y] = S.from;
+  S.carrots.forEach(c => { c.eaten = false; });
+  await comeOut('Try again. All the carrots are back.');
+}
+async function party() {
+  playing = false;
+  release();
+  rest();
+  $('say').textContent = 'All the carrots are eaten. Well done!';
+  await wait(650);
+  $('look').style.transform = 'none';
+  tune();
+  petals();
+  move(body, [
+    {transform: 'none'}, {transform: 'translateY(-45%) rotate(-14deg)'}, {transform: 'scale(1.12,.86)'},
+    {transform: 'translateY(-45%) rotate(14deg)'}, {transform: 'scale(1.12,.86)'},
+    {transform: 'translateY(-60%) rotate(180deg)'}, {transform: 'translateY(-10%) rotate(360deg)'}, {transform: 'rotate(360deg)'}], {duration: 1300, iterations: 2});
+  await wait(2900);
+  toBurrow(1100);
+  hops(4, 1100);
+  await wait(calm.matches ? 300 : 1100);
+  gone(small, 260);
+  await wait(500);
+  sow();
+  move(foxBody, [{transform: 'scale(0)'}, {transform: 'scale(1.1)', offset: 0.8}, {transform: 'none'}], {duration: 400});
+  await comeOut('A new field of carrots');
+}
+function begin() {
+  playing = true; hopping = false; queued = null;
+  rest();
+}
+
+/* ---------- controls ---------- */
+function press(d) {
+  wake();
+  release();
+  held = d;
+  $(d).classList.add('down');
+  step(d);
+  repeat = setTimeout(function again() {
+    // holding an arrow never runs into the fox: that takes a fresh press
+    if (!isFox(S.x + DIRS[held][0], S.y + DIRS[held][1])) step(held);
+    repeat = setTimeout(again, HOP + 90);
+  }, HOLD);
+}
+function release(d) {
+  if (d && d !== held) return;
+  clearTimeout(repeat);
+  if (held) $(held).classList.remove('down');
+  held = null;
+}
+for (const d in DIRS) {
+  const b = $(d);
+  b.addEventListener('pointerdown', e => { if (e.button) return; try { b.setPointerCapture(e.pointerId); } catch {} press(d); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => release(d));
+  b.addEventListener('click', e => { if (e.detail) b.blur(); else { press(d); release(d); } }); // no detail: Enter, Space or assistive tech
+}
+addEventListener('keydown', e => {
+  const d = KEYS[e.code];
+  if (!d || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  if (!e.repeat) press(d);
+});
+addEventListener('keyup', e => { if (KEYS[e.code]) release(KEYS[e.code]); });
+addEventListener('blur', () => release());
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('pointerup', wake); // iPhones and iPads allow sound only once a touch ends
+$('sound').addEventListener('click', e => {
+  if (e.detail) $('sound').blur();
+  soundOn = !soundOn;
+  $('sound').setAttribute('aria-pressed', soundOn);
+  try { localStorage.setItem('rabbit-sound', soundOn ? 'on' : 'off'); } catch {}
+  wake();
+  tone(523, 659, 0.2);
+});
+
+/* ---------- start ---------- */
+$('sign').innerHTML = use('carrot').repeat(CARROTS);
+function start(saved) {
+  S = saved?.game;
+  if (!S?.cells || !S.carrots.some(c => !c.eaten)) sow();
+  if (isFox(S.x, S.y)) [S.x, S.y] = S.from;
+  draw();
+  place(S.x, S.y, 0);
+  begin();
+}
+const ro = new ResizeObserver(() => { fit(); plantMeadow(); });
+ro.observe(stage);
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({game: S && {...S, carrots: S.carrots.map(({x, y, eaten}) => ({x, y, eaten}))}}));
+if (hot?.ready) hot.ready(start); else start(hot?.data);
+}
+</script>
+</body>
+</html>
